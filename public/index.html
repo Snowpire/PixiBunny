@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PixiBunny — Collaborative Pixel Canvas</title>
+<meta name="description" content="PixiBunny is a free, real-time collaborative pixel art canvas. Draw pixels with people around the world. Pick your color, zoom in, and leave your mark!">
+<meta name="theme-color" content="#4ecca3">
+
+<!-- Open Graph -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://pixibunny.com/">
+<meta property="og:title" content="PixiBunny — Collaborative Pixel Canvas">
+<meta property="og:description" content="PixiBunny is a free, real-time collaborative pixel art canvas. Draw pixels with people around the world. Pick your color, zoom in, and leave your mark!">
+<meta property="og:image" content="https://pixibunny.com/Pixibunny.png">
+
+<!-- Twitter Card -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="PixiBunny — Collaborative Pixel Canvas">
+<meta name="twitter:description" content="PixiBunny is a free, real-time collaborative pixel art canvas. Draw pixels with people around the world. Pick your color, zoom in, and leave your mark!">
+<meta name="twitter:image" content="https://pixibunny.com/Pixibunny.png">
+
+<link rel="icon" type="image/png" href="Bunny.png">
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #ffffff; font-family: 'Segoe UI', system-ui, sans-serif; color: #333; }
+
+  #app { width: 100vw; height: 100vh; position: relative; }
+
+  #canvas-wrap {
+    width: 100%; height: 100%;
+    position: relative;
+    overflow: hidden;
+    cursor: crosshair;
+    background: #f5e6d3;
+    box-shadow: inset 0 0 30px rgba(0,0,0,0.05);
+    touch-action: none;
+  }
+  #canvas-wrap.panning { cursor: grabbing; }
+
+  canvas#world {
+    position: absolute;
+    top: 0; left: 0;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border-radius: 8px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+    touch-action: none;
+  }
+
+  .overlay {
+    position: absolute;
+    pointer-events: none;
+    font-size: 11px;
+    font-weight: 500;
+    background: rgba(255,255,255,0.9);
+    color: #555;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: none;
+    white-space: nowrap;
+    letter-spacing: 0.3px;
+  }
+
+  #coords { top: 8px; left: 8px; }
+  #zoom-label { top: 8px; right: 8px; }
+
+  #cooldown-wrap {
+    position: absolute;
+    top: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  #cooldown-wrap svg { width: 28px; height: 28px; }
+  #cooldown-text { font-size: 12px; }
+
+  /* ── Floating toolbar ── */
+  #color-bar {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    z-index: 50;
+    padding: 5px 10px;
+    background: rgba(255,255,255,0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 24px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.12);
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  #color-bar::-webkit-scrollbar { display: none; }
+
+  .quick-swatch {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid rgba(0,0,0,0.1);
+    cursor: pointer;
+    transition: transform 0.1s, border-color 0.15s;
+    flex-shrink: 0;
+  }
+  .quick-swatch:hover { transform: scale(1.1); }
+  .quick-swatch.active { border-color: #222; transform: scale(1.05); }
+
+  #picker-toggle {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: conic-gradient(#ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+    border: 2px solid rgba(0,0,0,0.1);
+    cursor: pointer;
+    transition: transform 0.1s, border-color 0.15s;
+    flex-shrink: 0;
+    position: relative;
+  }
+  #picker-toggle:hover { transform: scale(1.1); }
+  #picker-toggle.active { border-color: #222; }
+
+  #eyedropper-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid rgba(0,0,0,0.1);
+    cursor: pointer;
+    transition: transform 0.1s, border-color 0.15s;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #666;
+    background: #fff;
+  }
+  #eyedropper-btn svg { width: 14px; height: 14px; }
+  #eyedropper-btn:hover { transform: scale(1.1); color: #333; }
+  #eyedropper-btn.active { border-color: #222; color: #222; background: #f0f0f0; }
+
+  #picker-dropdown {
+    position: absolute;
+    top: 52px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255,255,255,0.96);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 12px;
+    padding: 6px;
+    display: none;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 2px;
+    z-index: 100;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    max-width: 400px;
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #picker-dropdown.open { display: grid; }
+
+  #picker-dropdown .swatch {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 3px;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: transform 0.1s;
+    min-width: 16px;
+    min-height: 16px;
+  }
+  #picker-dropdown .swatch:hover { transform: scale(1.15); z-index: 2; }
+  #picker-dropdown .swatch.active { border-color: #222; transform: scale(1.1); }
+  #zoom-btns {
+    display: flex;
+    gap: 2px;
+    flex-shrink: 0;
+    margin-left: 2px;
+  }
+  #zoom-btns button {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1px solid #ccc;
+    background: #fff;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #333;
+    padding: 0;
+  }
+  #zoom-btns button:active { background: #eee; }
+
+  /* ── Bunny button ── */
+  #bunny-btn {
+    position: fixed;
+    bottom: 16px;
+    right: 16px;
+    z-index: 200;
+    width: 52px;
+    height: 52px;
+    cursor: pointer;
+    transition: transform 0.2s;
+    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.15));
+  }
+  #bunny-btn:hover { transform: scale(1.1); }
+  #bunny-btn:active { transform: scale(0.95); }
+  #bunny-btn img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  /* ── About modal ── */
+  #about-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.4);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 300;
+    align-items: center;
+    justify-content: center;
+  }
+  #about-overlay.open { display: flex; }
+
+  #about-card {
+    background: #fff;
+    border-radius: 16px;
+    padding: 28px 32px;
+    max-width: 380px;
+    width: calc(100vw - 32px);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+    position: relative;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #333;
+    text-align: center;
+  }
+  #about-card h2 {
+    font-size: 22px;
+    margin-bottom: 12px;
+    font-weight: 700;
+  }
+  #about-card p {
+    font-size: 14px;
+    line-height: 1.5;
+    margin-bottom: 8px;
+    color: #555;
+  }
+  #about-card p.small {
+    font-size: 13px;
+    margin-bottom: 4px;
+  }
+  #about-card a {
+    color: #4ecca3;
+    text-decoration: none;
+    font-weight: 600;
+  }
+  #about-card a:hover { text-decoration: underline; }
+  #about-card hr {
+    border: none;
+    border-top: 1px solid #eee;
+    margin: 12px 0;
+  }
+  #about-close {
+    position: absolute;
+    top: 10px;
+    right: 14px;
+    background: none;
+    border: none;
+    font-size: 22px;
+    color: #aaa;
+    cursor: pointer;
+    padding: 4px 8px;
+    line-height: 1;
+  }
+  #about-close:hover { color: #333; }
+  #support-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 8px;
+  }
+  #support-links a {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 20px;
+    background: #f5e6d3;
+    color: #555;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 0.15s;
+  }
+  #support-links a:hover {
+    background: #4ecca3;
+    color: #fff;
+  }
+
+  @media (max-width: 600px) {
+    #zoom-btns { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="canvas-wrap">
+    <canvas id="world"></canvas>
+    <div id="coords" class="overlay">0, 0</div>
+    <div id="zoom-label" class="overlay">1.0x</div>
+    <div id="cooldown-wrap">
+      <svg viewBox="0 0 28 28">
+        <circle cx="14" cy="14" r="11" fill="none" stroke="#eee" stroke-width="2.5"/>
+        <circle id="cooldown-arc" cx="14" cy="14" r="11" fill="none" stroke="#4ecca3" stroke-width="2.5"
+                stroke-dasharray="69.115" stroke-dashoffset="0"
+                stroke-linecap="round" transform="rotate(-90 14 14)"/>
+      </svg>
+      <span id="cooldown-text" class="overlay" style="position:static;padding:2px 6px;">Ready</span>
+    </div>
+    <div id="color-bar">
+      <div class="quick-swatch active" data-idx="0"></div>
+      <div class="quick-swatch" data-idx="1"></div>
+      <div class="quick-swatch" data-idx="2"></div>
+      <div class="quick-swatch" data-idx="3"></div>
+      <div class="quick-swatch" data-idx="4"></div>
+      <div class="quick-swatch" data-idx="5"></div>
+      <div id="eyedropper-btn" title="Pick Color from Canvas">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 22l1-1h3l9-9"/>
+          <path d="M3 21v-3l9-9"/>
+          <path d="M14 6l.7-.7a2.41 2.41 0 013.4 0l.6.6a2.41 2.41 0 010 3.4L18 10"/>
+          <path d="M12 8l4 4"/>
+        </svg>
+      </div>
+      <div id="picker-toggle" title="Color Picker"></div>
+      <div id="zoom-btns">
+        <button id="zoom-in" title="Zoom In">+</button>
+        <button id="zoom-out" title="Zoom Out">−</button>
+      </div>
+    </div>
+    <div id="picker-dropdown"></div>
+  </div>
+    <div id="bunny-btn" title="About PixiBunny">
+      <img src="Bunny.png" alt="PixiBunny">
+    </div>
+    <div id="about-overlay">
+      <div id="about-card">
+        <button id="about-close">&times;</button>
+        <h2>🐰 PixiBunny</h2>
+        <p>Want to make your own version? Visit the repo here:</p>
+        <a href="https://github.com/Snowpire/PixiBunny" target="_blank" rel="noopener">github.com/Snowpire/PixiBunny</a>
+        <hr>
+        <p class="small">Made by <a href="https://www.snowpire.com" target="_blank" rel="noopener">Ole Kristian Ouff</a></p>
+        <p class="small">For requests, email <a href="mailto:ole.ouff@pm.me">ole.ouff@pm.me</a></p>
+        <hr>
+        <p class="small">Please support this project and help pay for server costs:</p>
+        <div id="support-links">
+          <a href="https://www.patreon.com/cw/Snowpire" target="_blank" rel="noopener">Patreon</a>
+          <a href="https://ko-fi.com/snowpire" target="_blank" rel="noopener">Ko-fi</a>
+          <a href="https://paypal.me/snowpire" target="_blank" rel="noopener">PayPal</a>
+        </div>
+      </div>
+    </div>
+</div>
+
+<script>
+"use strict";
+
+// ─── Constants (set from server) ─────────────────────────
+let W, H, TOTAL, PALETTE_SIZE;
+const CIRC = 2 * Math.PI * 11; // circumference of cooldown arc radius=11
+
+let palette = [];
+
+// ─── DOM refs ─────────────────────────────────────────────
+const wrap      = document.getElementById("canvas-wrap");
+const canvas    = document.getElementById("world");
+const ctx       = canvas.getContext("2d");
+const coordsEl  = document.getElementById("coords");
+const zoomEl    = document.getElementById("zoom-label");
+const cdArc     = document.getElementById("cooldown-arc");
+const cdText    = document.getElementById("cooldown-text");
+
+// canvas dimensions set when server sends init message
+
+// ─── State ────────────────────────────────────────────────
+let world = new Uint8Array(TOTAL);
+let offX = 0, offY = 0;          // pan offset in screen px
+let zoom = 1;                     // current zoom level
+let minZoom = 1;
+let maxZoom = 30;
+let selectedColor = 0;
+let showGrid = false;
+let cooldownMs = 0;
+let lastDrawTime = 0;
+let pendingPixels = new Map();    // "x,y" -> colorIndex (optimistic)
+let isPanning = false;
+let panStartX = 0, panStartY = 0;
+let panOffStartX = 0, panOffStartY = 0;
+let isDrawing = false;
+let eyedropperMode = false;
+let ws = null;
+
+// ─── Color Selection UI ───────────────────────────────────
+const canvasWrap = document.getElementById("canvas-wrap");
+const colorBar = document.getElementById("color-bar");
+const pickerDrop = document.getElementById("picker-dropdown");
+const pickerToggle = document.getElementById("picker-toggle");
+const quickSwatches = document.querySelectorAll(".quick-swatch");
+
+function selectColor(idx) {
+  selectedColor = idx;
+
+  // Update quick swatches
+  quickSwatches.forEach(s => {
+    s.classList.toggle("active", Number(s.dataset.idx) === idx);
+  });
+
+  // Update picker toggle active state
+  const isQuick = Array.from(quickSwatches).some(s => Number(s.dataset.idx) === idx);
+  pickerToggle.classList.toggle("active", !isQuick);
+
+  // Update grid swatches
+  pickerDrop.querySelectorAll(".swatch").forEach(s => {
+    s.classList.toggle("active", Number(s.dataset.idx) === idx);
+  });
+}
+
+function applyPaletteToQuickSwatches() {
+  quickSwatches.forEach(s => {
+    const idx = Number(s.dataset.idx);
+    const [r, g, b] = palette[idx] || [0, 0, 0];
+    s.style.background = `rgb(${r},${g},${b})`;
+  });
+}
+
+// Quick swatch clicks
+quickSwatches.forEach(s => {
+  s.addEventListener("click", () => selectColor(Number(s.dataset.idx)));
+});
+
+// Picker toggle
+pickerToggle.addEventListener("click", (e) => {
+  e.stopPropagation();
+  pickerDrop.classList.toggle("open");
+});
+
+// Prevent canvas handlers from interfering with toolbar taps
+colorBar.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+colorBar.addEventListener("touchend", (e) => e.stopPropagation(), { passive: true });
+colorBar.addEventListener("mousedown", (e) => e.stopPropagation());
+pickerDrop.addEventListener("mousedown", (e) => e.stopPropagation());
+
+// Prevent canvas touch handlers from interfering with color picker dropdown
+pickerDrop.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+pickerDrop.addEventListener("touchend", (e) => e.stopPropagation(), { passive: true });
+
+// Eyedropper
+const eyedropperBtn = document.getElementById("eyedropper-btn");
+
+eyedropperBtn.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+eyedropperBtn.addEventListener("touchend", (e) => e.stopPropagation(), { passive: true });
+
+eyedropperBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  eyedropperMode = !eyedropperMode;
+  eyedropperBtn.classList.toggle("active", eyedropperMode);
+  pickerDrop.classList.remove("open");
+  wrap.style.cursor = eyedropperMode ? "crosshair" : "crosshair";
+});
+
+function pickColorAt(sx, sy) {
+  const [wx, wy] = screenToWorld(sx, sy);
+  if (!inBounds(wx, wy)) return;
+  const idx = world[wy * W + wx];
+  selectColor(idx);
+  eyedropperMode = false;
+  eyedropperBtn.classList.remove("active");
+}
+
+// Close dropdown on outside click
+document.addEventListener("click", (e) => {
+  if (!colorBar.contains(e.target)) pickerDrop.classList.remove("open");
+});
+
+// Build grid
+function buildPickerDropdown() {
+  for (let i = 0; i < PALETTE_SIZE; i++) {
+    const [r, g, b] = palette[i];
+    const el = document.createElement("div");
+    el.className = "swatch" + (i === selectedColor ? " active" : "");
+    el.dataset.idx = i;
+    el.style.background = `rgb(${r},${g},${b})`;
+    el.addEventListener("click", () => {
+      selectColor(i);
+      pickerDrop.classList.remove("open");
+    });
+    pickerDrop.appendChild(el);
+  }
+}
+
+// Picker built when server sends init message
+
+// About modal
+const bunnyBtn = document.getElementById("bunny-btn");
+const aboutOverlay = document.getElementById("about-overlay");
+const aboutClose = document.getElementById("about-close");
+
+bunnyBtn.addEventListener("click", () => aboutOverlay.classList.add("open"));
+aboutClose.addEventListener("click", () => aboutOverlay.classList.remove("open"));
+aboutOverlay.addEventListener("click", (e) => {
+  if (e.target === aboutOverlay) aboutOverlay.classList.remove("open");
+});
+
+// Zoom buttons
+document.getElementById("zoom-in").addEventListener("click", () => {
+  const cx = wrap.clientWidth / 2;
+  const cy = wrap.clientHeight / 2;
+  const wx = (cx - offX) / zoom;
+  const wy = (cy - offY) / zoom;
+  zoom = Math.min(maxZoom, zoom * 1.5);
+  offX = cx - wx * zoom;
+  offY = cy - wy * zoom;
+});
+document.getElementById("zoom-out").addEventListener("click", () => {
+  const cx = wrap.clientWidth / 2;
+  const cy = wrap.clientHeight / 2;
+  const wx = (cx - offX) / zoom;
+  const wy = (cy - offY) / zoom;
+  zoom = Math.max(minZoom, zoom / 1.5);
+  offX = cx - wx * zoom;
+  offY = cy - wy * zoom;
+});
+
+// ─── View helpers ─────────────────────────────────────────
+function calcMinZoom() {
+  const ww = wrap.clientWidth;
+  const wh = wrap.clientHeight;
+  minZoom = Math.min(ww / W, wh / H);
+}
+
+function resetView() {
+  calcMinZoom();
+  zoom = minZoom;
+  const cw = W * zoom;
+  const ch = H * zoom;
+  offX = (wrap.clientWidth - cw) / 2;
+  offY = (wrap.clientHeight - ch) / 2;
+}
+
+function applyCanvasTransform() {
+  const cw = W * zoom;
+  const ch = H * zoom;
+  canvas.style.width = cw + "px";
+  canvas.style.height = ch + "px";
+  canvas.style.transform = `translate(${offX}px, ${offY}px)`;
+}
+
+// ─── Rendering ────────────────────────────────────────────
+function renderFullCanvas() {
+  if (!W || !H) return;
+  const imgData = ctx.createImageData(W, H);
+  const d = imgData.data;
+  for (let i = 0; i < TOTAL; i++) {
+    const [r, g, b] = palette[world[i]];
+    const j = i * 4;
+    d[j] = r; d[j + 1] = g; d[j + 2] = b; d[j + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  if (showGrid && zoom > 5) {
+    ctx.strokeStyle = "rgba(0,0,0,0.1)";
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x++) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = 0; y <= H; y++) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+  }
+}
+
+function renderSinglePixel(x, y, c) {
+  const [r, g, b] = palette[c];
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  ctx.fillRect(x, y, 1, 1);
+}
+
+let lastOffX = 0, lastOffY = 0, lastZoom = 0;
+function renderLoop() {
+  // Only update CSS if zoom/pan changed. No pixel repainting!
+  if (offX !== lastOffX || offY !== lastOffY || zoom !== lastZoom) {
+    lastOffX = offX;
+    lastOffY = offY;
+    lastZoom = zoom;
+    applyCanvasTransform();
+    zoomEl.textContent = zoom.toFixed(1) + "x";
+  }
+  requestAnimationFrame(renderLoop);
+}
+
+// ─── Coordinate mapping ───────────────────────────────────
+function screenToWorld(sx, sy) {
+  const wx = Math.floor((sx - offX) / zoom);
+  const wy = Math.floor((sy - offY) / zoom);
+  return [wx, wy];
+}
+
+function inBounds(x, y) {
+  return x >= 0 && x < W && y >= 0 && y < H;
+}
+
+// ─── Drawing ──────────────────────────────────────────────
+function drawPixel(x, y, c, optimistic) {
+  if (!inBounds(x, y)) return;
+  const i = y * W + x;
+  world[i] = c;
+  if (optimistic) pendingPixels.set(x + "," + y, c);
+  renderSinglePixel(x, y, c);
+}
+
+function tryDraw(sx, sy) {
+  const [x, y] = screenToWorld(sx, sy);
+  if (!inBounds(x, y)) return;
+
+  const i = y * W + x;
+  if (world[i] === selectedColor) return;
+
+  const now = Date.now();
+  const elapsed = now - lastDrawTime;
+  if (elapsed < cooldownMs) return;
+
+  lastDrawTime = now;
+  drawPixel(x, y, selectedColor, true);
+  startCooldownAnim();
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ t: "draw", x, y, c: selectedColor }));
+  }
+}
+
+// ─── Cooldown animation ───────────────────────────────────
+let cdAnimId = 0;
+function startCooldownAnim() {
+  cancelAnimationFrame(cdAnimId);
+  const start = Date.now();
+  cdText.textContent = "Wait…";
+  function tick() {
+    const elapsed = Date.now() - start;
+    const progress = Math.min(elapsed / cooldownMs, 1);
+    cdArc.setAttribute("stroke-dashoffset", String(CIRC * (1 - progress)));
+    if (progress < 1) {
+      cdAnimId = requestAnimationFrame(tick);
+    } else {
+      cdText.textContent = "Ready";
+      cdArc.setAttribute("stroke-dashoffset", "0");
+    }
+  }
+  cdAnimId = requestAnimationFrame(tick);
+}
+
+// ─── Mouse events ─────────────────────────────────────────
+wrap.addEventListener("mousemove", (e) => {
+  const rect = wrap.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+
+  // Coordinate display
+  const [wx, wy] = screenToWorld(sx, sy);
+  coordsEl.textContent = inBounds(wx, wy) ? `${wx}, ${wy}` : "—";
+
+  if (isPanning) {
+    offX = panOffStartX + (e.clientX - panStartX);
+    offY = panOffStartY + (e.clientY - panStartY);
+  } else if (isDrawing) {
+    tryDraw(sx, sy);
+  }
+});
+
+wrap.addEventListener("mousedown", (e) => {
+  const rect = wrap.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+
+  // Right or middle button → pan
+  if (e.button === 1 || e.button === 2) {
+    isPanning = true;
+    panStartX = e.clientX;
+    panStartY = e.clientY;
+    panOffStartX = offX;
+    panOffStartY = offY;
+    wrap.classList.add("panning");
+    e.preventDefault();
+    return;
+  }
+
+  // Left button → draw or eyedrop
+  if (e.button === 0) {
+    if (eyedropperMode) {
+      pickColorAt(sx, sy);
+    } else {
+      isDrawing = true;
+      tryDraw(sx, sy);
+    }
+  }
+});
+
+window.addEventListener("mouseup", (e) => {
+  if (e.button === 1 || e.button === 2) {
+    isPanning = false;
+    wrap.classList.remove("panning");
+  }
+  if (e.button === 0) isDrawing = false;
+});
+
+wrap.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// ─── Touch events (mobile) ────────────────────────────────
+let touchId = null;
+let pinchStartDist = 0;
+let pinchStartZoom = 1;
+let pinchMidX = 0, pinchMidY = 0;
+let tapStartX = 0, tapStartY = 0;
+let isTap = false;
+const TAP_THRESHOLD = 10; // px movement before it becomes a drag
+
+function getTouchDist(t0, t1) {
+  const dx = t0.clientX - t1.clientX;
+  const dy = t0.clientY - t1.clientY;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+wrap.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+
+  // Two or more fingers → pinch zoom + pan
+  if (e.touches.length >= 2) {
+    isDrawing = false;
+    isTap = false;
+    isPanning = true;
+    const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const rect = wrap.getBoundingClientRect();
+    pinchMidX = cx - rect.left;
+    pinchMidY = cy - rect.top;
+    pinchStartDist = getTouchDist(e.touches[0], e.touches[1]);
+    pinchStartZoom = zoom;
+    panStartX = cx;
+    panStartY = cy;
+    panOffStartX = offX;
+    panOffStartY = offY;
+    return;
+  }
+
+  // Single finger → potential tap (draw) or drag (pan)
+  if (e.touches.length === 1) {
+    isPanning = false;
+    isDrawing = false;
+    const touch = e.touches[0];
+    touchId = touch.identifier;
+    const rect = wrap.getBoundingClientRect();
+    tapStartX = touch.clientX - rect.left;
+    tapStartY = touch.clientY - rect.top;
+    panStartX = touch.clientX;
+    panStartY = touch.clientY;
+    panOffStartX = offX;
+    panOffStartY = offY;
+    isTap = true;
+    const [wx, wy] = screenToWorld(tapStartX, tapStartY);
+    coordsEl.textContent = inBounds(wx, wy) ? `${wx}, ${wy}` : "—";
+  }
+}, { passive: false });
+
+wrap.addEventListener("touchmove", (e) => {
+  e.preventDefault();
+
+  // Pinch zoom + pan
+  if (isPanning && e.touches.length >= 2) {
+    const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+
+    const dist = getTouchDist(e.touches[0], e.touches[1]);
+    const scale = dist / pinchStartDist;
+    const newZoom = Math.max(minZoom, Math.min(maxZoom, pinchStartZoom * scale));
+
+    const panDx = cx - panStartX;
+    const panDy = cy - panStartY;
+
+    const wxBefore = (pinchMidX - panOffStartX) / pinchStartZoom;
+    const wyBefore = (pinchMidY - panOffStartY) / pinchStartZoom;
+
+    offX = pinchMidX - wxBefore * newZoom + panDx;
+    offY = pinchMidY - wyBefore * newZoom + panDy;
+    zoom = newZoom;
+    return;
+  }
+
+  // Single finger drag
+  if (e.touches.length === 1 && isTap) {
+    const touch = e.touches[0];
+    const dx = touch.clientX - panStartX;
+    const dy = touch.clientY - panStartY;
+
+    // If moved beyond threshold, switch to pan mode (cancel tap)
+    if (Math.abs(dx) > TAP_THRESHOLD || Math.abs(dy) > TAP_THRESHOLD) {
+      isTap = false;
+      isPanning = true;
+    }
+  }
+
+  // Continue panning with single finger
+  if (isPanning && e.touches.length === 1) {
+    const touch = e.touches[0];
+    offX = panOffStartX + (touch.clientX - panStartX);
+    offY = panOffStartY + (touch.clientY - panStartY);
+  }
+
+  // Update coordinates on mobile
+  if (e.touches.length === 1) {
+    const touch = e.touches[0];
+    const rect = wrap.getBoundingClientRect();
+    const [wx, wy] = screenToWorld(touch.clientX - rect.left, touch.clientY - rect.top);
+    coordsEl.textContent = inBounds(wx, wy) ? `${wx}, ${wy}` : "—";
+  }
+}, { passive: false });
+
+wrap.addEventListener("touchend", (e) => {
+  e.preventDefault();
+
+  // Single finger tap → draw pixel or eyedrop
+  if (isTap && e.touches.length === 0) {
+    if (eyedropperMode) {
+      pickColorAt(tapStartX, tapStartY);
+    } else {
+      tryDraw(tapStartX, tapStartY);
+    }
+  }
+
+  if (isPanning && e.touches.length < 2) {
+    isPanning = false;
+  }
+  isTap = false;
+  isDrawing = false;
+  touchId = null;
+}, { passive: false });
+
+// ─── Zoom (mouse wheel) ──────────────────────────────────
+wrap.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const rect = wrap.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  // World point under cursor before zoom
+  const wxBefore = (mx - offX) / zoom;
+  const wyBefore = (my - offY) / zoom;
+
+  const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  const newZoom = Math.max(minZoom, Math.min(maxZoom, zoom * factor));
+
+  // Adjust offset so the same world point stays under cursor
+  offX = mx - wxBefore * newZoom;
+  offY = my - wyBefore * newZoom;
+  zoom = newZoom;
+}, { passive: false });
+
+// ─── Keyboard shortcuts ───────────────────────────────────
+window.addEventListener("keydown", (e) => {
+  const PAN_STEP = 60;
+  switch (e.key.toLowerCase()) {
+    case "g":
+      showGrid = !showGrid;
+      renderFullCanvas();
+      break;
+    case "+": case "=": {
+      const cx = wrap.clientWidth / 2;
+      const cy = wrap.clientHeight / 2;
+      const wx = (cx - offX) / zoom;
+      const wy = (cy - offY) / zoom;
+      zoom = Math.min(maxZoom, zoom * 1.3);
+      offX = cx - wx * zoom;
+      offY = cy - wy * zoom;
+      break;
+    }
+    case "-": {
+      const cx = wrap.clientWidth / 2;
+      const cy = wrap.clientHeight / 2;
+      const wx = (cx - offX) / zoom;
+      const wy = (cy - offY) / zoom;
+      zoom = Math.max(minZoom, zoom / 1.3);
+      offX = cx - wx * zoom;
+      offY = cy - wy * zoom;
+      break;
+    }
+    case "0":
+      resetView();
+      break;
+    case "arrowleft":
+      offX += PAN_STEP; break;
+    case "arrowright":
+      offX -= PAN_STEP; break;
+    case "arrowup":
+      offY += PAN_STEP; break;
+    case "arrowdown":
+      offY -= PAN_STEP; break;
+  }
+});
+
+// ─── WebSocket ────────────────────────────────────────────
+function connectWS() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  ws = new WebSocket(`${proto}//${location.host}`);
+
+  ws.addEventListener("open", () => {
+    console.log("WS connected");
+  });
+
+  ws.addEventListener("message", (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+
+    if (msg.t === "init") {
+      // Set constants from server (single source of truth)
+      W = msg.width;
+      H = msg.height;
+      TOTAL = W * H;
+      PALETTE_SIZE = msg.paletteSize;
+      cooldownMs = msg.cooldown;
+      palette = msg.palette;
+
+      // Set canvas dimensions
+      canvas.width = W;
+      canvas.height = H;
+
+      applyPaletteToQuickSwatches();
+
+      // Rebuild picker with correct palette size
+      pickerDrop.innerHTML = "";
+      buildPickerDropdown();
+
+      // Decode base64 → Uint8Array
+      const binary = atob(msg.world);
+      const bytes = new Uint8Array(TOTAL);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      world = bytes;
+
+      resetView();
+      renderFullCanvas();
+    }
+
+    if (msg.t === "batch") {
+      for (const [x, y, c] of msg.updates) {
+        if (inBounds(x, y)) {
+          world[y * W + x] = c;
+          pendingPixels.delete(x + "," + y);
+          renderSinglePixel(x, y, c);
+        }
+      }
+    }
+
+  });
+
+  ws.addEventListener("close", () => {
+    console.log("WS disconnected, reconnecting in 2s…");
+    setTimeout(connectWS, 2000);
+  });
+
+  ws.addEventListener("error", () => ws.close());
+}
+
+// ─── Init ─────────────────────────────────────────────────
+function init() {
+  // Start render loop and connect — constants set when init message arrives
+  requestAnimationFrame(renderLoop);
+  connectWS();
+}
+
+window.addEventListener("resize", () => {
+  calcMinZoom();
+  if (zoom < minZoom) resetView();
+});
+
+init();
+</script>
+</body>
+</html>
