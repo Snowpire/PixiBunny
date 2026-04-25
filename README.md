@@ -8,8 +8,8 @@ It will create a `data` folder to keep track of all the pixels and pixel history
 
 It generates a daily heatmap and screenshot. The images are indexed PNG, 16 colors for the heatmap, and 256 colors for the normalmap. This leads to a massive reduction in storage usage, compared to full 16 million color images. Easy to turn off in `server.js`. The images can be found at:
 
-- `[yourURL].com/maps/normalmap-YYYY-MM-DD`
-- `[yourURL].com/maps/heatmap-YYYY-MM-DD`
+- `[yourURL].com/maps/normalmap-YYYY-MM-DD.png`
+- `[yourURL].com/maps/heatmap-YYYY-MM-DD.png`
 
 ![Heatmap preview](./heatmap.webp)
 
